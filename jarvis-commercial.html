@@ -129,6 +129,10 @@ nav.tabs .badge{background:var(--late);color:var(--surface);border-radius:99px;f
 .bar{height:12px;border-radius:99px;background:var(--sunk);overflow:hidden}
 .bar>span{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .3s}
 .bar.done>span{background:var(--ok)}
+.goal-v{display:flex;align-items:center;gap:6px}
+.pencil{border:0;background:none;color:var(--muted);padding:4px;border-radius:8px;display:flex}
+.pencil:hover{color:var(--accent);background:var(--sunk)}
+.pencil svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .goal form{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .goal form input{width:140px}
 .seg{display:inline-flex;background:var(--sunk);border-radius:10px;padding:3px;gap:2px}
@@ -180,13 +184,14 @@ nav.tabs .badge{background:var(--late);color:var(--surface);border-radius:99px;f
     </div>
     <div class="kpis" id="kpis"></div>
     <div class="card goal">
-      <div class="goal-top"><span class="eyebrow">Objectif du mois</span><span class="v num" id="goalText"></span></div>
+      <div class="goal-top"><span class="eyebrow">Objectif du mois</span><span class="goal-v"><span class="v num" id="goalText"></span><button class="pencil" id="goalEdit" type="button" aria-label="Modifier l'objectif" title="Modifier l'objectif"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg></button></span></div>
       <div class="bar" id="goalBar"><span style="width:0"></span></div>
-      <form id="goalForm">
+      <span class="hint" id="goalHint" hidden></span>
+      <form id="goalForm" hidden>
         <label for="goalInput" class="hint" style="flex-direction:row">Objectif (€)</label>
         <input id="goalInput" type="number" min="0" step="50" inputmode="decimal">
-        <button class="btn" type="submit">Fixer l'objectif</button>
-        <span class="hint" id="goalHint"></span>
+        <button class="btn primary" type="submit">OK</button>
+        <button class="btn ghost" type="button" id="goalCancel">Annuler</button>
       </form>
     </div>
     <div class="group">
@@ -337,6 +342,7 @@ function renderCommissions(){
   $('#goalBar').classList.toggle('done', goal>0 && done>=goal);
   $('#goalBar span').style.width = pct+'%';
   $('#goalHint').textContent = !goal ? '' : done>=goal ? 'Objectif atteint.' : `Reste ${eur(goal-done)}.`;
+  $('#goalHint').hidden = !goal;
   if (document.activeElement !== $('#goalInput')) $('#goalInput').value = goal || '';
   $('#ctCount').textContent = cts.length ? `${cts.length}` : '';
   $('#ctTable').innerHTML = !cts.length
@@ -390,9 +396,11 @@ $('#goalForm').addEventListener('submit', async e => {
   const m = $('#month').value || today().slice(0,7), v = Math.max(0, Number($('#goalInput').value)||0);
   const mois = {...(S.obj.mois||{}), [m]:v};
   const defaut = m >= today().slice(0,7) ? v : (S.obj.defaut||0);
-  await run(db.doc('config/objectifs').set({mois, defaut}), 'Objectif enregistré');
+  if (await run(db.doc('config/objectifs').set({mois, defaut}), 'Objectif enregistré')) $('#goalForm').hidden = true;
   $('#goalInput').blur();
 });
+$('#goalEdit').addEventListener('click', () => { const f = $('#goalForm'); f.hidden = !f.hidden; if (!f.hidden) $('#goalInput').focus(); });
+$('#goalCancel').addEventListener('click', () => { $('#goalForm').hidden = true; renderCommissions(); });
 
 /* ---------- rapport PDF ---------- */
 function openReport(){
