@@ -232,11 +232,12 @@ const toStr = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())
 const parse = s => { const [y,m,d] = String(s).split('-').map(Number); return new Date(y,(m||1)-1,d||1); };
 const today = () => toStr(new Date());
 const addDays = (s,n) => { const d = parse(s); d.setDate(d.getDate()+n); return toStr(d); };
-/* Mois commercial : du dernier jeudi du mois précédent à la veille du dernier jeudi du mois. */
+/* Mois commercial : du dernier jeudi du mois précédent à la veille du dernier jeudi du mois ; décembre s'arrête au 24 inclus. */
 const shiftYm = (ym,n) => { const d = parse(ym+'-01'); d.setMonth(d.getMonth()+n); return toStr(d).slice(0,7); };
 const lastThu = ym => { const d = parse(shiftYm(ym,1)+'-01'); d.setDate(0); while (d.getDay()!==4) d.setDate(d.getDate()-1); return toStr(d); };
-const periodOf = ym => ({from:lastThu(shiftYm(ym,-1)), to:addDays(lastThu(ym),-1)});
-const monthOf = s => { const ym = s.slice(0,7); return s >= lastThu(ym) ? shiftYm(ym,1) : ym; };
+const endOf = ym => ym.endsWith('-12') ? ym+'-24' : addDays(lastThu(ym),-1);
+const periodOf = ym => ({from:addDays(endOf(shiftYm(ym,-1)),1), to:endOf(ym)});
+const monthOf = s => { const ym = s.slice(0,7); return s > endOf(ym) ? shiftYm(ym,1) : ym; };
 const inPer = (s,p) => !!s && s >= p.from && s <= p.to;
 const workdays = (a,b) => { let n = 0; for (let d = a; d <= b; d = addDays(d,1)){ const w = parse(d).getDay(); if (w>0 && w<6) n++; } return n; };
 const shortD = s => parse(s).toLocaleDateString('fr-FR',{day:'numeric',month:'short'});
