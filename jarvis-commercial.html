@@ -132,6 +132,7 @@ nav.tabs .badge{background:var(--late);color:var(--surface);border-radius:99px;f
 .plus{margin-left:auto;align-self:center;width:32px;height:32px;border-radius:10px;border:0;background:var(--accent);color:var(--accent-ink);display:flex;align-items:center;justify-content:center}
 .plus svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
 .pick{max-height:50vh;overflow-y:auto}
+.dup{background:var(--warn-soft);color:var(--warn);border-radius:10px;padding:10px 12px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-weight:600;font-size:.9rem}
 .goal-v{display:flex;align-items:center;gap:6px}
 .pencil{border:0;background:none;color:var(--muted);padding:4px;border-radius:8px;display:flex}
 .pencil:hover{color:var(--accent);background:var(--sunk)}
@@ -266,6 +267,8 @@ const boxFor = o => S.grille.box.find(b => b.offre===o);
 const mobileFor = f => S.grille.mobile.find(m => m.forfait===f);
 const isOpen = o => /open/i.test(String(o||''));
 const fr2 = n => String(Math.round((Number(n)||0)*100)/100);
+const normTel = t => { let d = String(t||'').replace(/[^\d+]/g,''); if (d.startsWith('+33')) d = '0'+d.slice(3); else if (d.startsWith('0033')) d = '0'+d.slice(4); return d.replace(/\D/g,''); };
+function findDup(tel, exceptId){ const n = normTel(tel); if (n.length < 6) return null; for (const [id,c] of S.clients) if (id !== exceptId && normTel(c.tel) === n) return {id, ...c}; return null; }
 function offreOptions(){
   if (!S.grille.box.length) return '<option value="">Grille non renseignée</option>';
   const grp = (label, t) => { const bs = S.grille.box.filter(b => (b.type||'mono')===t); return bs.length ? `<optgroup label="${label}">${bs.map(b=>`<option>${esc(b.offre)}</option>`).join('')}</optgroup>` : ''; };
@@ -537,13 +540,24 @@ function openNewClient(){
     <label>Rappel le<input id="n-date" type="date"></label>
     <label>Heure<input id="n-heure" type="time"></label>
     <label class="full">Motif du rappel<input id="n-motif" placeholder="Ex. Devis fibre à présenter"></label>
-    <div class="form-actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary" type="submit">Créer la fiche</button></div>
+    <div class="dup full" id="n-dup" hidden></div>
+    <div class="form-actions"><button type="button" class="btn" data-close>Annuler</button><button class="btn primary" type="submit" id="n-submit">Créer la fiche</button></div>
   </form>`, 'new');
+  let dupOk = null;
+  const showDup = () => {
+    const box = $('#n-dup'), dup = findDup($('#n-tel').value);
+    if (dupOk && dupOk !== normTel($('#n-tel').value)){ dupOk = null; $('#n-submit').textContent = 'Créer la fiche'; }
+    box.hidden = !dup; if (!dup) return;
+    box.innerHTML = `<span>Ce numéro est déjà enregistré pour <strong>${esc(dup.nom)}</strong>${dup.ville?` (${esc(dup.ville)})`:''}.</span><button type="button" class="btn" data-open="${esc(dup.id)}">Ouvrir la fiche</button>`;
+  };
+  $('#n-tel').addEventListener('input', showDup);
   $('#newClient').addEventListener('submit', async e => {
     e.preventDefault();
     const now = new Date().toISOString();
     const c = { nom:$('#n-nom').value.trim(), tel:$('#n-tel').value.trim(), ville:$('#n-ville').value.trim(), createdAt:now };
     if (!c.nom) return;
+    const dup = findDup(c.tel);
+    if (dup && dupOk !== normTel(c.tel)){ showDup(); dupOk = normTel(c.tel); $('#n-submit').textContent = 'Créer quand même'; return; }
     try{
       const ref = await db.collection('clients').add(c);
       const d = $('#n-date').value;
