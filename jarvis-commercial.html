@@ -153,6 +153,10 @@ nav.tabs .badge{background:var(--late);color:var(--surface);border-radius:99px;f
     </div>
     <div class="top-r">
       <div class="date" id="todayLabel"></div>
+      <button class="iconbtn" id="grilleBtn" type="button" aria-label="Grille de commissions" title="Grille de commissions" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 9v11"/></svg>
+        <span>Grille</span>
+      </button>
       <button class="iconbtn" id="pdfBtn" type="button" aria-label="Télécharger un rapport PDF" title="Rapport PDF" hidden>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg>
         <span>PDF</span>
@@ -188,13 +192,6 @@ nav.tabs .badge{background:var(--late);color:var(--surface);border-radius:99px;f
     <div class="group">
       <div class="group-h"><h2>Contrats du mois</h2><span class="count" id="ctCount"></span></div>
       <div class="card tbl-wrap" id="ctTable"></div>
-    </div>
-    <div class="group">
-      <div class="group-h"><h2>Grille de commissions</h2></div>
-      <div class="card box">
-        <div id="grilleList"></div>
-        <div class="form-actions"><span class="hint" id="g-hint" style="margin-right:auto">Modifiez un montant puis enregistrez.</span><button class="btn primary" type="button" id="g-save" disabled>Enregistrer la grille</button></div>
-      </div>
     </div>
   </section>
 </div>
@@ -246,6 +243,7 @@ function setView(v){
   $('#viewTitle').textContent = TITLES[v];
   $('#fab').hidden = v !== 'clients';
   $('#pdfBtn').hidden = v !== 'commissions';
+  $('#grilleBtn').hidden = v !== 'commissions';
   try{ localStorage.setItem('jc-view', v); }catch(e){}
   renderAll();
 }
@@ -350,8 +348,19 @@ function renderCommissions(){
     }</tbody></table>`;
   renderGrille();
 }
+function openGrille(){
+  S.grilleDirty = false;
+  openSheet(`<div class="sheet-h"><div><div class="eyebrow">Tarifs</div><h2>Grille de commissions</h2></div><button class="btn ghost" data-close>Fermer</button></div>
+    <div class="card box">
+      <div id="grilleList"></div>
+      <div class="form-actions"><span class="hint" id="g-hint" style="margin-right:auto">Modifiez un montant puis enregistrez.</span><button class="btn primary" type="button" id="g-save" disabled>Enregistrer la grille</button></div>
+    </div>`, 'grille');
+  $('#grilleList').addEventListener('input', e => { if (e.target.dataset.g){ S.grilleDirty = true; $('#g-save').disabled = false; $('#g-hint').textContent = 'Modifications non enregistrées.'; } });
+  $('#g-save').addEventListener('click', saveGrille);
+  renderGrille();
+}
 function renderGrille(){
-  if (S.grilleDirty) return;
+  if (S.grilleDirty || !$('#grilleList')) return;
   const G = S.grille; const inp = (k,v) => `<input class="num" type="number" min="0" step="0.01" data-g="${k}" value="${esc(fr2(v))}" style="width:96px;text-align:right" aria-label="Montant">`;
   if (!G.box.length && !G.mobile.length){ $('#grilleList').innerHTML = '<div class="hint">Aucune grille saisie. Demandez à Claude de la renseigner.</div>'; $('#g-save').hidden = true; return; }
   $('#g-save').hidden = false;
@@ -365,13 +374,13 @@ function renderGrille(){
       G.mobile.map((m,i)=>`<tr><td>${esc(m.forfait)}</td><td class="r">${inp('mobile.'+i+'.com1',m.com1)}</td><td class="r">${inp('mobile.'+i+'.com2',m.com2)}</td></tr>`).join('')
     }</tbody></table></div>`;
 }
-$('#grilleList').addEventListener('input', e => { if (e.target.dataset.g){ S.grilleDirty = true; $('#g-save').disabled = false; $('#g-hint').textContent = 'Modifications non enregistrées.'; } });
-$('#g-save').addEventListener('click', async () => {
+async function saveGrille(){
   if (!db) return;
   const G = {box:S.grille.box.map(b=>({...b})), mobile:S.grille.mobile.map(m=>({...m}))};
   document.querySelectorAll('[data-g]').forEach(i => { const [t,idx,k] = i.dataset.g.split('.'); if (G[t]?.[idx]) G[t][idx][k] = Number(i.value)||0; });
   if (await run(db.doc('config/grille').set(G), 'Grille enregistrée')){ S.grilleDirty = false; $('#g-save').disabled = true; $('#g-hint').textContent = 'Modifiez un montant puis enregistrez.'; renderGrille(); }
-});
+}
+$('#grilleBtn').addEventListener('click', openGrille);
 $('#month').addEventListener('change', renderCommissions);
 
 /* ---------- objectif mensuel ---------- */
