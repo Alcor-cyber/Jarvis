@@ -202,7 +202,7 @@ nav.tabs .badge{background:var(--late);color:var(--surface);border-radius:99px;f
   </section>
 </div>
 
-<button class="fab" id="fab" type="button" aria-label="Nouveau client">
+<button class="fab" id="fab" type="button" aria-label="Nouveau client" hidden>
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Client
 </button>
 
@@ -247,6 +247,7 @@ function setView(v){
   for (const k of Object.keys(TITLES)) $('#v-'+k).hidden = k!==v;
   document.querySelectorAll('nav.tabs button').forEach(b => b.dataset.view===v ? b.setAttribute('aria-current','page') : b.removeAttribute('aria-current'));
   $('#viewTitle').textContent = TITLES[v];
+  $('#fab').hidden = v !== 'clients';
   try{ localStorage.setItem('jc-view', v); }catch(e){}
   renderAll();
 }
@@ -275,7 +276,7 @@ function renderAgenda(){
   const badge = $('#lateBadge'); badge.textContent = late; badge.hidden = !late;
   if (S.loaded < 3) { root.innerHTML = '<div class="card empty">Chargement de l\'agenda…</div>'; return; }
   if (!list.length){
-    root.innerHTML = `<div class="card empty"><strong>Aucun rappel prévu</strong>Créez un client avec le bouton « Client » et indiquez une date de rappel, ou ajoutez un rappel depuis une fiche client.</div>`;
+    root.innerHTML = `<div class="card empty"><strong>Aucun rappel prévu</strong>Créez un client depuis l'onglet Clients et indiquez une date de rappel, ou ajoutez un rappel depuis une fiche client.</div>`;
     return;
   }
   const groups = [
