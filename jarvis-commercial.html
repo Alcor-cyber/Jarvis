@@ -1,4 +1,4 @@
-<title>Jarvis Commercial</title>
+<title>Jarvis</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
@@ -543,7 +543,7 @@ async function exportPdf(){
       R.nouveaux.map(c=>[c.nom, fmtTel(c.tel), c.ville||'', fmtDay(localDay(c.createdAt))]),
       'Aucun nouveau client sur la période.');
     const pages = doc.getNumberOfPages();
-    for (let i=1;i<=pages;i++){ doc.setPage(i); doc.setFontSize(8); doc.setTextColor(...mute); doc.text(`Jarvis Commercial · page ${i}/${pages}`, W/2, 290, {align:'center'}); }
+    for (let i=1;i<=pages;i++){ doc.setPage(i); doc.setFontSize(8); doc.setTextColor(...mute); doc.text(`Jarvis · page ${i}/${pages}`, W/2, 290, {align:'center'}); }
     await downloads.save({ filename:`rapport-${R.r.file}.pdf`, data:doc.output('blob') });
     toast('Rapport téléchargé');
   }catch(e){
