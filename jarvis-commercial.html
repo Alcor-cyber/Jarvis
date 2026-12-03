@@ -334,8 +334,6 @@ function renderCommissions(){
   const label = parse(m+'-01').toLocaleDateString('fr-FR',{month:'long',year:'numeric'});
   $('#kpis').innerHTML = `
     <div class="card kpi main"><div class="l">Commission · ${esc(label)}</div><div class="v">${eur(sum(()=>true))}</div></div>
-    <div class="card kpi"><div class="l">Payée</div><div class="v">${eur(sum(c=>c.statut==='paye'))}</div></div>
-    <div class="card kpi"><div class="l">En attente</div><div class="v">${eur(sum(c=>c.statut!=='paye'))}</div></div>
     <div class="card kpi"><div class="l">Contrats signés</div><div class="v">${live.length}</div></div>`;
   const goal = goalFor(m), done = sum(()=>true);
   const pct = goal ? Math.min(100, Math.round(done/goal*100)) : 0;
