@@ -129,6 +129,9 @@ nav.tabs .badge{background:var(--late);color:var(--surface);border-radius:99px;f
 .bar{height:12px;border-radius:99px;background:var(--sunk);overflow:hidden}
 .bar>span{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .3s}
 .bar.done>span{background:var(--ok)}
+.plus{margin-left:auto;align-self:center;width:32px;height:32px;border-radius:10px;border:0;background:var(--accent);color:var(--accent-ink);display:flex;align-items:center;justify-content:center}
+.plus svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+.pick{max-height:50vh;overflow-y:auto}
 .goal-v{display:flex;align-items:center;gap:6px}
 .pencil{border:0;background:none;color:var(--muted);padding:4px;border-radius:8px;display:flex}
 .pencil:hover{color:var(--accent);background:var(--sunk)}
@@ -195,7 +198,7 @@ nav.tabs .badge{background:var(--late);color:var(--surface);border-radius:99px;f
       </form>
     </div>
     <div class="group">
-      <div class="group-h"><h2>Contrats du mois</h2><span class="count" id="ctCount"></span></div>
+      <div class="group-h"><h2>Contrats du mois</h2><span class="count" id="ctCount"></span><button class="plus" id="ctAdd" type="button" aria-label="Ajouter un contrat" title="Ajouter un contrat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button></div>
       <div class="card tbl-wrap" id="ctTable"></div>
     </div>
   </section>
@@ -555,7 +558,22 @@ function openNewClient(){
 }
 $('#fab').addEventListener('click', openNewClient);
 
-function openFiche(id){
+function openPickClient(){
+  openSheet(`<div class="sheet-h"><div><div class="eyebrow">Nouveau contrat</div><h2>Pour quel client ?</h2></div><button class="btn ghost" data-close>Fermer</button></div>
+    <input type="search" id="pickQ" placeholder="Rechercher un nom, une ville…" aria-label="Rechercher un client">
+    <div class="card pick" id="pickList"></div>`, 'pick');
+  const draw = () => {
+    const q = $('#pickQ').value.trim().toLowerCase();
+    const cs = [...S.clients.entries()].map(([id,c])=>({id,...c})).filter(c => !q || [c.nom,c.ville].some(v=>String(v||'').toLowerCase().includes(q))).sort((a,b)=>String(a.nom).localeCompare(String(b.nom),'fr'));
+    $('#pickList').innerHTML = cs.length ? cs.map(c=>`<button class="client-row" data-pick="${esc(c.id)}"><div class="who"><div class="name" style="font-weight:700">${esc(c.nom)}</div><div class="meta">${esc(c.ville||'')}</div></div></button>`).join('')
+      : `<div class="empty">${S.clients.size ? 'Aucun client ne correspond.' : 'Aucun client enregistré. Créez-le d\'abord depuis l\'onglet Clients.'}</div>`;
+  };
+  $('#pickQ').addEventListener('input', draw);
+  $('#pickList').addEventListener('click', e => { const b = e.target.closest('[data-pick]'); if (b) openFiche(b.dataset.pick, true); });
+  draw(); $('#pickQ').focus();
+}
+$('#ctAdd').addEventListener('click', openPickClient);
+function openFiche(id, toContrat){
   const c = S.clients.get(id); if (!c) return;
   openSheet(`<div class="sheet-h"><div><div class="eyebrow">Fiche client</div><h2 id="f-title"></h2><div class="sub" id="f-sub"></div></div><button class="btn ghost" data-close>Fermer</button></div>
   <div class="card box"><h3>Envoyer un message</h3>
@@ -656,6 +674,7 @@ function openFiche(id){
     }catch(err){ console.error(err); toast('Échec de la suppression.'); }
   });
   renderFiche();
+  if (toContrat){ $('#f-addC').closest('.box').scrollIntoView({block:'start'}); $('#c-offre').focus(); }
 }
 function renderFiche(){
   if (!S.sheet || S.sheet.kind!=='fiche') return;
