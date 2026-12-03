@@ -474,8 +474,8 @@ async function exportPdf(){
     doc.setFontSize(8); doc.text(pdfTxt('Édité le '+new Date().toLocaleDateString('fr-FR')+' à '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})), W-14, 22, {align:'right'});
     const tiles = [
       ['Commission', pdfTxt(eur(R.total))], ['Contrats signés', String(R.live.length)],
-      ['Nouveaux clients', String(R.nouveaux.length)], ['Rappels traités', String(R.traites.length)]];
-    const tw = (W-28-9)/4; tiles.forEach(([l,v],i)=>{ const x = 14+i*(tw+3);
+      ['Nouveaux clients', String(R.nouveaux.length)]];
+    const tw = (W-28-3*(tiles.length-1))/tiles.length; tiles.forEach(([l,v],i)=>{ const x = 14+i*(tw+3);
       doc.setDrawColor(217,222,231); doc.setFillColor(242,244,247); doc.roundedRect(x,36,tw,20,2,2,'FD');
       doc.setTextColor(...mute); doc.setFontSize(8); doc.text(l.toUpperCase(), x+4, 42);
       doc.setTextColor(...ink); doc.setFont('helvetica','bold'); doc.setFontSize(14); doc.text(v, x+4, 51); doc.setFont('helvetica','normal'); });
