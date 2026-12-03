@@ -63,6 +63,7 @@ section.view{display:flex;flex-direction:column;gap:18px}
 .btn.danger{color:var(--late);border-color:var(--late)}
 .btn.danger.armed{background:var(--late);color:var(--surface)}
 .btn.ghost{border-color:transparent;background:transparent;color:var(--muted)}
+a.btn{text-decoration:none;display:inline-block}
 .empty{padding:22px 18px;color:var(--muted);text-align:left}
 .empty strong{color:var(--ink);display:block;margin-bottom:4px;font-family:var(--f-display);font-size:1.05rem}
 .toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
@@ -121,6 +122,20 @@ nav.tabs .badge{background:var(--late);color:var(--surface);border-radius:99px;f
 .mini .done{text-decoration:line-through;color:var(--muted)}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(140px + env(safe-area-inset-bottom,0px));z-index:40;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-weight:600;font-size:.9rem;box-shadow:var(--shadow)}
 .hint{color:var(--muted);font-size:.85rem}
+.goal{padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.goal-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.goal-top .v{font-family:var(--f-display);font-weight:700;font-size:1.15rem}
+.bar{height:12px;border-radius:99px;background:var(--sunk);overflow:hidden}
+.bar>span{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .3s}
+.bar.done>span{background:var(--ok)}
+.goal form{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.goal form input{width:140px}
+.seg{display:inline-flex;background:var(--sunk);border-radius:10px;padding:3px;gap:2px}
+.seg button{border:0;background:none;padding:6px 14px;border-radius:8px;font-weight:700;font-size:.85rem;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.report{padding:14px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.report input{width:auto}
+.report .hint{flex-basis:100%}
 @media (max-width:520px){.item{grid-template-columns:auto 1fr}.item .actions{grid-column:1/-1;justify-content:flex-start}}
 @media (prefers-reduced-motion:no-preference){.sheet{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px);opacity:.6}}}
 </style>
@@ -149,6 +164,29 @@ nav.tabs .badge{background:var(--late);color:var(--surface);border-radius:99px;f
       <label style="flex-direction:row;align-items:center;gap:8px">Mois <input type="month" id="month" style="width:auto"></label>
     </div>
     <div class="kpis" id="kpis"></div>
+    <div class="card goal">
+      <div class="goal-top"><span class="eyebrow">Objectif du mois</span><span class="v num" id="goalText"></span></div>
+      <div class="bar" id="goalBar"><span style="width:0"></span></div>
+      <form id="goalForm">
+        <label for="goalInput" class="hint" style="flex-direction:row">Objectif (€)</label>
+        <input id="goalInput" type="number" min="0" step="50" inputmode="decimal">
+        <button class="btn" type="submit">Fixer l'objectif</button>
+        <span class="hint" id="goalHint"></span>
+      </form>
+    </div>
+    <div class="group">
+      <div class="group-h"><h2>Rapport PDF</h2></div>
+      <div class="card report">
+        <div class="seg" role="group" aria-label="Période">
+          <button type="button" data-period="jour" aria-pressed="false">Journée</button>
+          <button type="button" data-period="semaine" aria-pressed="true">Semaine</button>
+          <button type="button" data-period="mois" aria-pressed="false">Mois</button>
+        </div>
+        <input type="date" id="repDate" aria-label="Date de référence">
+        <button class="btn primary" type="button" id="repBtn">Télécharger le PDF</button>
+        <span class="hint" id="repHint"></span>
+      </div>
+    </div>
     <div class="group">
       <div class="group-h"><h2>Contrats du mois</h2><span class="count" id="ctCount"></span></div>
       <div class="card tbl-wrap" id="ctTable"></div>
@@ -196,7 +234,7 @@ const fmtTel = t => { const d = String(t||'').replace(/\D/g,''); return d.length
 const telHref = t => 'tel:' + String(t||'').replace(/[^\d+]/g,'');
 const STATUTS = {signe:'Signé', valide:'Validé', paye:'Payé', annule:'Annulé'};
 
-const S = { clients:new Map(), rappels:new Map(), contrats:new Map(), grille:[], view:'agenda', loaded:0, sheet:null, grilleEdit:-1 };
+const S = { clients:new Map(), rappels:new Map(), contrats:new Map(), grille:[], obj:{mois:{},defaut:0}, period:'semaine', view:'agenda', loaded:0, sheet:null, grilleEdit:-1 };
 let db = null;
 
 $('#todayLabel').textContent = fmtLong(today());
@@ -262,6 +300,7 @@ function rappelItem(r, isLate){
       <button class="btn ok" data-done="${esc(r.id)}">Fait</button>
       <button class="btn" data-push="${esc(r.id)}" data-n="1">+1 j</button>
       <button class="btn" data-push="${esc(r.id)}" data-n="7">+7 j</button>
+      <button class="btn" data-open="${esc(r.clientId)}">Message</button>
     </div></div>`;
 }
 
@@ -293,6 +332,13 @@ function renderCommissions(){
     <div class="card kpi"><div class="l">Payée</div><div class="v">${eur(sum(c=>c.statut==='paye'))}</div></div>
     <div class="card kpi"><div class="l">En attente</div><div class="v">${eur(sum(c=>c.statut!=='paye'))}</div></div>
     <div class="card kpi"><div class="l">Contrats signés</div><div class="v">${live.length}</div></div>`;
+  const goal = goalFor(m), done = sum(()=>true);
+  const pct = goal ? Math.min(100, Math.round(done/goal*100)) : 0;
+  $('#goalText').textContent = goal ? `${eur(done)} / ${eur(goal)} · ${Math.round(done/goal*100)} %` : 'Non fixé';
+  $('#goalBar').classList.toggle('done', goal>0 && done>=goal);
+  $('#goalBar span').style.width = pct+'%';
+  $('#goalHint').textContent = !goal ? '' : done>=goal ? 'Objectif atteint.' : `Reste ${eur(goal-done)}.`;
+  if (document.activeElement !== $('#goalInput')) $('#goalInput').value = goal || '';
   $('#ctCount').textContent = cts.length ? `${cts.length}` : '';
   $('#ctTable').innerHTML = !cts.length
     ? `<div class="empty"><strong>Aucun contrat en ${esc(label)}</strong>Ajoutez un contrat depuis la fiche du client concerné.</div>`
@@ -309,6 +355,122 @@ function renderCommissions(){
     }</tbody></table></div>`;
 }
 $('#month').addEventListener('change', renderCommissions);
+
+/* ---------- objectif mensuel ---------- */
+function goalFor(m){ const v = S.obj.mois?.[m]; return Number(v ?? S.obj.defaut) || 0; }
+$('#goalForm').addEventListener('submit', async e => {
+  e.preventDefault(); if (!db) return;
+  const m = $('#month').value || today().slice(0,7), v = Math.max(0, Number($('#goalInput').value)||0);
+  const mois = {...(S.obj.mois||{}), [m]:v};
+  const defaut = m >= today().slice(0,7) ? v : (S.obj.defaut||0);
+  await run(db.doc('config/objectifs').set({mois, defaut}), 'Objectif enregistré');
+  $('#goalInput').blur();
+});
+
+/* ---------- rapport PDF ---------- */
+$('#repDate').value = today();
+document.querySelectorAll('[data-period]').forEach(b => b.addEventListener('click', () => {
+  S.period = b.dataset.period;
+  document.querySelectorAll('[data-period]').forEach(x => x.setAttribute('aria-pressed', String(x===b)));
+  repHint();
+}));
+$('#repDate').addEventListener('change', repHint);
+function periodRange(kind, ref){
+  if (kind==='jour') return {from:ref, to:ref, label:`Journée du ${fmtLong(ref)}`, file:ref};
+  if (kind==='semaine'){ const d = parse(ref); const off = (d.getDay()+6)%7; const from = addDays(ref,-off), to = addDays(from,6);
+    return {from, to, label:`Semaine du ${parse(from).toLocaleDateString('fr-FR',{day:'numeric',month:'long'})} au ${parse(to).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'})}`, file:'semaine-'+from}; }
+  const m = ref.slice(0,7), from = m+'-01', end = parse(from); end.setMonth(end.getMonth()+1); end.setDate(0);
+  const lbl = parse(from).toLocaleDateString('fr-FR',{month:'long',year:'numeric'});
+  return {from, to:toStr(end), label:`Mois de ${lbl}`, file:'mois-'+m};
+}
+function repHint(){ const r = periodRange(S.period, $('#repDate').value || today()); $('#repHint').textContent = r.label + '.'; }
+repHint();
+
+let pdfLibs = null;
+function loadScript(src){ return new Promise((ok,ko)=>{ const s=document.createElement('script'); s.src=src; s.onload=ok; s.onerror=()=>ko(new Error('script')); document.head.appendChild(s); }); }
+function loadPdf(){
+  pdfLibs ??= loadScript('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js')
+    .then(()=>loadScript('https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js'))
+    .catch(e=>{ pdfLibs=null; throw e; });
+  return pdfLibs;
+}
+const pdfTxt = v => String(v ?? '').replace(/[  ]/g,' ').replace(/[’]/g,"'").replace(/[^\x00-\xFF€]/g,'');
+const localDay = iso => iso ? toStr(new Date(iso)) : '';
+function buildReport(kind, ref){
+  const r = periodRange(kind, ref), inP = d => d && d>=r.from && d<=r.to;
+  const cl = id => S.clients.get(id) || {};
+  const rappels = [...S.rappels.values()].filter(x=>inP(x.date)).sort((a,b)=>(a.date+(a.heure||'99')).localeCompare(b.date+(b.heure||'99')));
+  const traites = [...S.rappels.values()].filter(x=>x.fait && inP(localDay(x.faitLe)));
+  const nouveaux = [...S.clients.values()].filter(c=>inP(localDay(c.createdAt))).sort((a,b)=>String(a.nom).localeCompare(String(b.nom),'fr'));
+  const cts = [...S.contrats.values()].filter(c=>inP(c.date)).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+  const live = cts.filter(c=>c.statut!=='annule');
+  const total = live.reduce((s,c)=>s+ctTotal(c),0);
+  const m = r.from.slice(0,7), goal = goalFor(m);
+  const monthDone = [...S.contrats.values()].filter(c=>String(c.date||'').startsWith(m) && c.statut!=='annule').reduce((s,c)=>s+ctTotal(c),0);
+  return {r, rappels, traites, nouveaux, cts, live, total, goal, monthDone, cl};
+}
+async function exportPdf(){
+  const btn = $('#repBtn'); const kind = S.period, ref = $('#repDate').value || today();
+  const downloads = await (window.claude?.use ? window.claude.use('downloads') : null);
+  if (!downloads){ toast("Le téléchargement n'est pas disponible dans cette vue."); return; }
+  btn.disabled = true; btn.textContent = 'Préparation…';
+  try{
+    await loadPdf();
+    const R = buildReport(kind, ref);
+    const { jsPDF } = window.jspdf; const doc = new jsPDF({unit:'mm', format:'a4'});
+    const W = doc.internal.pageSize.getWidth(); const teal=[15,118,110], ink=[22,32,58], mute=[90,100,120];
+    doc.setFillColor(...teal); doc.rect(0,0,W,30,'F');
+    doc.setTextColor(255,255,255); doc.setFont('helvetica','bold'); doc.setFontSize(18); doc.text("Rapport d'activité", 14, 14);
+    doc.setFont('helvetica','normal'); doc.setFontSize(11); doc.text(pdfTxt(R.r.label), 14, 22);
+    doc.setFontSize(8); doc.text(pdfTxt('Édité le '+new Date().toLocaleDateString('fr-FR')+' à '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})), W-14, 22, {align:'right'});
+    const tiles = [
+      ['Commission', pdfTxt(eur(R.total))], ['Contrats signés', String(R.live.length)],
+      ['Nouveaux clients', String(R.nouveaux.length)], ['Rappels traités', String(R.traites.length)]];
+    const tw = (W-28-9)/4; tiles.forEach(([l,v],i)=>{ const x = 14+i*(tw+3);
+      doc.setDrawColor(217,222,231); doc.setFillColor(242,244,247); doc.roundedRect(x,36,tw,20,2,2,'FD');
+      doc.setTextColor(...mute); doc.setFontSize(8); doc.text(l.toUpperCase(), x+4, 42);
+      doc.setTextColor(...ink); doc.setFont('helvetica','bold'); doc.setFontSize(14); doc.text(v, x+4, 51); doc.setFont('helvetica','normal'); });
+    let y = 64;
+    if (R.goal){
+      const pct = Math.min(1, R.monthDone/R.goal);
+      doc.setFontSize(9); doc.setTextColor(...mute);
+      doc.text(pdfTxt(`Objectif ${parse(R.r.from).toLocaleDateString('fr-FR',{month:'long'})} : ${eur(R.monthDone)} / ${eur(R.goal)} (${Math.round(R.monthDone/R.goal*100)} %)`), 14, y);
+      doc.setFillColor(232,236,242); doc.roundedRect(14,y+2,W-28,4,2,2,'F');
+      if (pct>0){ doc.setFillColor(...(pct>=1?[28,124,60]:teal)); doc.roundedRect(14,y+2,(W-28)*pct,4,2,2,'F'); }
+      y += 14;
+    }
+    const section = (title, head, body, empty, opts={}) => {
+      if (y > 260){ doc.addPage(); y = 18; }
+      doc.setTextColor(...ink); doc.setFont('helvetica','bold'); doc.setFontSize(12); doc.text(title, 14, y); doc.setFont('helvetica','normal');
+      if (!body.length){ doc.setFontSize(9); doc.setTextColor(...mute); doc.text(empty, 14, y+6); y += 14; return; }
+      doc.autoTable({ startY:y+3, head:[head], body:body.map(row=>row.map(pdfTxt)), margin:{left:14,right:14},
+        styles:{fontSize:8.5, cellPadding:2, textColor:ink, lineColor:[217,222,231], lineWidth:.1},
+        headStyles:{fillColor:[232,236,242], textColor:mute, fontStyle:'bold'}, ...opts });
+      y = doc.lastAutoTable.finalY + 10;
+    };
+    section('Contrats', ['Date','Client','Ville','Offre','Qté','Commission','Statut'],
+      R.cts.map(c=>[fmtDay(c.date), R.cl(c.clientId).nom||'Client supprimé', R.cl(c.clientId).ville||'', c.offre, String(c.quantite||1), eur(ctTotal(c)), STATUTS[c.statut]||c.statut]),
+      'Aucun contrat signé sur la période.', {columnStyles:{4:{halign:'right'},5:{halign:'right'}},
+        foot: R.cts.length ? [['','','','Total (hors annulés)','',pdfTxt(eur(R.total)),'']] : undefined, footStyles:{fillColor:[213,239,236], textColor:ink, fontStyle:'bold'}});
+    const t = today();
+    section('Rappels prévus', ['Date','Heure','Client','Téléphone','Motif','État'],
+      R.rappels.map(x=>[fmtDay(x.date), x.heure||'', R.cl(x.clientId).nom||'Client supprimé', fmtTel(R.cl(x.clientId).tel), x.motif||'', x.fait?'Fait':(x.date<t?'En retard':'À faire')]),
+      'Aucun rappel prévu sur la période.');
+    section('Nouveaux clients', ['Nom','Téléphone','Ville','Créé le'],
+      R.nouveaux.map(c=>[c.nom, fmtTel(c.tel), c.ville||'', fmtDay(localDay(c.createdAt))]),
+      'Aucun nouveau client sur la période.');
+    const pages = doc.getNumberOfPages();
+    for (let i=1;i<=pages;i++){ doc.setPage(i); doc.setFontSize(8); doc.setTextColor(...mute); doc.text(`Jarvis Commercial · page ${i}/${pages}`, W/2, 290, {align:'center'}); }
+    await downloads.save({ filename:`rapport-${R.r.file}.pdf`, data:doc.output('blob') });
+    toast('Rapport téléchargé');
+  }catch(e){
+    const c = e?.code;
+    if (c==='declined') {} else if (c==='host_unavailable') toast("Cette app ne peut pas enregistrer de fichier : ouvrez la page dans un navigateur.");
+    else if (c==='rate_limited') toast('Un téléchargement est déjà en cours. Patientez un instant.');
+    else { console.error(e); toast(e?.message==='script' ? 'Impossible de charger le générateur PDF. Vérifiez la connexion.' : 'Échec de la création du PDF.'); }
+  }finally{ btn.disabled = false; btn.textContent = 'Télécharger le PDF'; }
+}
+$('#repBtn').addEventListener('click', exportPdf);
 
 $('#grilleForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -360,6 +522,11 @@ $('#fab').addEventListener('click', openNewClient);
 function openFiche(id){
   const c = S.clients.get(id); if (!c) return;
   openSheet(`<div class="sheet-h"><div><div class="eyebrow">Fiche client</div><h2 id="f-title"></h2><div class="sub" id="f-sub"></div></div><button class="btn ghost" data-close>Fermer</button></div>
+  <div class="card box"><h3>Envoyer un message</h3>
+    <label>Modèle<select id="m-tpl"><option value="">— Message libre —</option><option value="relance">Relance proposition</option><option value="rdv">Confirmation de rendez-vous</option><option value="injoignable">Tentative d'appel</option><option value="merci">Remerciement signature</option></select></label>
+    <textarea id="m-txt" placeholder="Votre message…"></textarea>
+    <div class="actions" style="justify-content:flex-start"><a class="btn primary" id="m-sms">SMS</a><a class="btn" id="m-wa" target="_blank" rel="noopener">WhatsApp</a><a class="btn" id="m-mail">E-mail</a><button class="btn ghost" type="button" id="m-copy">Copier le texte</button></div>
+    <div class="hint">Votre messagerie s'ouvre avec le texte prêt : il ne reste qu'à appuyer sur Envoyer.</div></div>
   <div class="card box"><h3>Rappels</h3><div id="f-rappels"></div>
     <form class="form" id="f-addR">
       <label>Date<input id="r-date" type="date" required></label><label>Heure<input id="r-heure" type="time"></label>
@@ -384,6 +551,25 @@ function openFiche(id){
       <div class="form-actions"><button class="btn danger" type="button" id="e-del">Supprimer le client</button><button class="btn primary" type="submit">Enregistrer</button></div></form></div>`, 'fiche', id);
   for (const k of ['nom','tel','ville','contact','email','siret','notes']) $('#e-'+k).value = c[k]||'';
   $('#r-date').value = addDays(today(),1); $('#c-date').value = today();
+  const TPL = {
+    relance: n => `Bonjour ${n}, je me permets de revenir vers vous au sujet de la proposition Orange que je vous ai présentée. Avez-vous pu en prendre connaissance ? Je reste disponible pour en parler. Bien cordialement.`,
+    rdv: n => { const r = nextRappel(id); return `Bonjour ${n}, je vous confirme notre rendez-vous${r?` du ${fmtLong(r.date)}${r.heure?' à '+r.heure.replace(':','h'):''}`:''}. Bien cordialement.`; },
+    injoignable: n => `Bonjour ${n}, j'ai essayé de vous joindre aujourd'hui. Pouvez-vous me rappeler à votre convenance ? Bien cordialement.`,
+    merci: n => `Bonjour ${n}, merci pour votre confiance et la signature de votre contrat Orange. Je reste à votre disposition pour toute question. Bien cordialement.`
+  };
+  const updMsg = () => {
+    const cc = S.clients.get(id) || {}; const txt = $('#m-txt').value;
+    const num = String(cc.tel||'').replace(/[^\d+]/g,''); let wa = num.replace(/^\+/,''); if (/^0\d{9}$/.test(wa)) wa = '33'+wa.slice(1);
+    const sms = $('#m-sms'), w = $('#m-wa'), m = $('#m-mail');
+    sms.href = `sms:${num}?&body=${encodeURIComponent(txt)}`; sms.hidden = !num;
+    w.href = `https://wa.me/${wa}?text=${encodeURIComponent(txt)}`; w.hidden = !num;
+    m.href = `mailto:${cc.email||''}?subject=${encodeURIComponent('Orange – '+(cc.nom||''))}&body=${encodeURIComponent(txt)}`; m.hidden = !cc.email;
+  };
+  $('#m-tpl').addEventListener('change', e => { const f = TPL[e.target.value]; const cc = S.clients.get(id) || {}; if (f) $('#m-txt').value = f(cc.contact || cc.nom || ''); updMsg(); });
+  $('#m-txt').addEventListener('input', updMsg);
+  $('#m-copy').addEventListener('click', async () => { try{ await navigator.clipboard.writeText($('#m-txt').value); toast('Texte copié'); }catch(err){ $('#m-txt').select(); } });
+  if (c.brouillon) $('#m-txt').value = c.brouillon;
+  updMsg();
   const calc = () => { const g = grilleFor($('#c-offre').value); const q = Number($('#c-qte').value)||1;
     $('#c-total').textContent = `Total : ${eur(q*(Number($('#c-com').value)||0))}${g?' · tarif de la grille':''}`; };
   $('#c-offre').addEventListener('input', () => { const g = grilleFor($('#c-offre').value); if (g) $('#c-com').value = g.commission; calc(); });
@@ -461,6 +647,8 @@ try{ const v = localStorage.getItem('jc-view'); if (v && TITLES[v]) setView(v); 
   }
   db.doc('config/grille').onSnapshot(snap => { const l = snap.exists ? snap.data().lignes : []; S.grille = Array.isArray(l) ? l : [];
     const dl = document.getElementById('offres'); if (dl) dl.innerHTML = S.grille.map(g=>`<option value="${esc(g.offre)}"></option>`).join('');
+    if (S.view==='commissions') renderCommissions(); }, fail);
+  db.doc('config/objectifs').onSnapshot(snap => { const o = snap.exists ? snap.data() : {}; S.obj = {mois:o.mois||{}, defaut:Number(o.defaut)||0};
     if (S.view==='commissions') renderCommissions(); }, fail);
 })();
 })();
