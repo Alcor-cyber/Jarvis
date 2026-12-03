@@ -22,6 +22,7 @@
   --late:#F08467; --late-soft:#3A2019; --ok:#5FD08A; --ok-soft:#173424; --warn:#E8B44E; --warn-soft:#3A2E12;
   --shadow:0 8px 30px rgba(0,0,0,.45); color-scheme:dark}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.45;
   padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
   padding-block:0 calc(84px + env(safe-area-inset-bottom,0px))}
@@ -195,12 +196,7 @@ nav.tabs .badge{background:var(--late);color:var(--surface);border-radius:99px;f
       <div class="group-h"><h2>Grille de commissions</h2></div>
       <div class="card box">
         <div id="grilleList"></div>
-        <form class="form" id="grilleForm">
-          <label>Offre<input id="g-offre" required placeholder="Ex. Livebox Pro Fibre"></label>
-          <label>Commission (€)<input id="g-com" type="number" step="0.01" min="0" required></label>
-          <label class="full">Remarque<input id="g-note" placeholder="Engagement, palier, condition…"></label>
-          <div class="form-actions"><button class="btn primary" type="submit" id="g-submit">Ajouter à la grille</button></div>
-        </form>
+        <div class="form-actions"><span class="hint" id="g-hint" style="margin-right:auto">Modifiez un montant puis enregistrez.</span><button class="btn primary" type="button" id="g-save" disabled>Enregistrer la grille</button></div>
       </div>
     </div>
   </section>
@@ -234,7 +230,7 @@ const fmtTel = t => { const d = String(t||'').replace(/\D/g,''); return d.length
 const telHref = t => 'tel:' + String(t||'').replace(/[^\d+]/g,'');
 const STATUTS = {signe:'Signé', valide:'Validé', paye:'Payé', annule:'Annulé'};
 
-const S = { clients:new Map(), rappels:new Map(), contrats:new Map(), grille:[], obj:{mois:{},defaut:0}, period:'semaine', view:'agenda', loaded:0, sheet:null, grilleEdit:-1 };
+const S = { clients:new Map(), rappels:new Map(), contrats:new Map(), grille:{box:[],mobile:[]}, grilleDirty:false,obj:{mois:{},defaut:0}, period:'semaine', view:'agenda', loaded:0, sheet:null, grilleEdit:-1 };
 let db = null;
 
 $('#todayLabel').textContent = fmtLong(today());
@@ -261,7 +257,15 @@ const clientName = id => S.clients.get(id)?.nom || 'Client supprimé';
 const openRappels = () => [...S.rappels.entries()].map(([id,r])=>({id,...r})).filter(r=>!r.fait)
   .sort((a,b)=> (a.date+(a.heure||'99')).localeCompare(b.date+(b.heure||'99')));
 function nextRappel(cid){ return openRappels().find(r=>r.clientId===cid); }
-function grilleFor(offre){ const o = String(offre||'').trim().toLowerCase(); return S.grille.find(g => g.offre.trim().toLowerCase()===o); }
+const boxFor = o => S.grille.box.find(b => b.offre===o);
+const mobileFor = f => S.grille.mobile.find(m => m.forfait===f);
+const isOpen = o => /open/i.test(String(o||''));
+const fr2 = n => String(Math.round((Number(n)||0)*100)/100);
+function offreOptions(){
+  if (!S.grille.box.length) return '<option value="">Grille non renseignée</option>';
+  const grp = (label, t) => { const bs = S.grille.box.filter(b => (b.type||'mono')===t); return bs.length ? `<optgroup label="${label}">${bs.map(b=>`<option>${esc(b.offre)}</option>`).join('')}</optgroup>` : ''; };
+  return '<option value="">Choisir une offre…</option>' + grp('Monoligne','mono') + grp('Multilignes','multi');
+}
 const ctTotal = c => (Number(c.quantite)||1) * (Number(c.commissionUnitaire)||0);
 
 /* ---------- agenda ---------- */
@@ -347,13 +351,30 @@ function renderCommissions(){
         <td>${esc(c.offre)}</td><td class="r num">${esc(c.quantite||1)}</td><td class="r num">${eur(ctTotal(c))}</td>
         <td><select data-statut="${esc(c.id)}" aria-label="Statut">${Object.entries(STATUTS).map(([k,v])=>`<option value="${k}" ${c.statut===k?'selected':''}>${v}</option>`).join('')}</select></td></tr>`).join('')
     }</tbody></table>`;
-  $('#grilleList').innerHTML = !S.grille.length
-    ? `<div class="hint">Aucune grille saisie. Ajoutez vos offres et leur commission ci-dessous, ou dictez-les à Claude : les contrats reprendront le montant automatiquement.</div>`
-    : `<div class="tbl-wrap"><table><thead><tr><th>Offre</th><th class="r">Commission</th><th>Remarque</th><th></th></tr></thead><tbody>${
-      S.grille.map((g,i)=>`<tr><td>${esc(g.offre)}</td><td class="r num">${eur(g.commission)}</td><td class="hint">${esc(g.note||'')}</td>
-        <td class="r" style="white-space:nowrap"><button class="btn ghost" data-gedit="${i}">Modifier</button><button class="btn ghost" data-gdel="${i}">Retirer</button></td></tr>`).join('')
+  renderGrille();
+}
+function renderGrille(){
+  if (S.grilleDirty) return;
+  const G = S.grille; const inp = (k,v) => `<input class="num" type="number" min="0" step="0.01" data-g="${k}" value="${esc(fr2(v))}" style="width:96px;text-align:right" aria-label="Montant">`;
+  if (!G.box.length && !G.mobile.length){ $('#grilleList').innerHTML = '<div class="hint">Aucune grille saisie. Demandez à Claude de la renseigner.</div>'; $('#g-save').hidden = true; return; }
+  $('#g-save').hidden = false;
+  $('#grilleList').innerHTML = `
+    <h3>Box</h3>
+    <div class="tbl-wrap"><table><thead><tr><th>Offre</th><th>Type</th><th class="r">Nouvelle ligne</th><th class="r">Migration</th></tr></thead><tbody>${
+      G.box.map((b,i)=>`<tr><td>${esc(b.offre)}</td><td class="hint">${b.type==='multi'?'Multilignes':'Monoligne'}</td><td class="r">${inp('box.'+i+'.com',b.com)}</td><td class="r">${inp('box.'+i+'.comMigration',b.comMigration)}</td></tr>`).join('')
+    }</tbody></table></div>
+    <h3>Mobiles (offres Open)</h3>
+    <div class="tbl-wrap"><table><thead><tr><th>Forfait</th><th class="r">1er mobile</th><th class="r">Mobiles suivants</th></tr></thead><tbody>${
+      G.mobile.map((m,i)=>`<tr><td>${esc(m.forfait)}</td><td class="r">${inp('mobile.'+i+'.com1',m.com1)}</td><td class="r">${inp('mobile.'+i+'.com2',m.com2)}</td></tr>`).join('')
     }</tbody></table></div>`;
 }
+$('#grilleList').addEventListener('input', e => { if (e.target.dataset.g){ S.grilleDirty = true; $('#g-save').disabled = false; $('#g-hint').textContent = 'Modifications non enregistrées.'; } });
+$('#g-save').addEventListener('click', async () => {
+  if (!db) return;
+  const G = {box:S.grille.box.map(b=>({...b})), mobile:S.grille.mobile.map(m=>({...m}))};
+  document.querySelectorAll('[data-g]').forEach(i => { const [t,idx,k] = i.dataset.g.split('.'); if (G[t]?.[idx]) G[t][idx][k] = Number(i.value)||0; });
+  if (await run(db.doc('config/grille').set(G), 'Grille enregistrée')){ S.grilleDirty = false; $('#g-save').disabled = true; $('#g-hint').textContent = 'Modifiez un montant puis enregistrez.'; renderGrille(); }
+});
 $('#month').addEventListener('change', renderCommissions);
 
 /* ---------- objectif mensuel ---------- */
@@ -472,16 +493,6 @@ async function exportPdf(){
 }
 $('#repBtn').addEventListener('click', exportPdf);
 
-$('#grilleForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  const row = { offre:$('#g-offre').value.trim(), commission:Number($('#g-com').value)||0, note:$('#g-note').value.trim() };
-  if (!row.offre) return;
-  const lignes = S.grille.slice();
-  if (S.grilleEdit>=0) lignes[S.grilleEdit] = row; else lignes.push(row);
-  if (await run(db.doc('config/grille').set({lignes}), S.grilleEdit>=0?'Ligne modifiée':'Offre ajoutée à la grille')){
-    e.target.reset(); S.grilleEdit=-1; $('#g-submit').textContent='Ajouter à la grille';
-  }
-});
 
 /* ---------- sheets ---------- */
 function closeSheet(){ S.sheet=null; $('#sheetRoot').innerHTML=''; }
@@ -534,13 +545,15 @@ function openFiche(id){
       <div class="form-actions"><button class="btn primary" type="submit">Programmer le rappel</button></div></form></div>
   <div class="card box"><h3>Contrats</h3><div id="f-contrats"></div>
     <form class="form" id="f-addC">
-      <label class="full">Offre<input id="c-offre" list="offres" required placeholder="Choisir dans la grille ou saisir"></label>
-      <label>Quantité<input id="c-qte" type="number" min="1" step="1" value="1"></label>
-      <label>Commission unitaire (€)<input id="c-com" type="number" min="0" step="0.01"></label>
+      <label class="full">Offre<select id="c-offre" required>${offreOptions()}</select></label>
+      <label style="flex-direction:row;align-items:center;gap:8px;color:var(--ink)"><input type="checkbox" id="c-mig" style="width:auto"> Migration</label>
+      <label id="c-qte-l">Quantité<input id="c-qte" type="number" min="1" step="1" value="1"></label>
+      <label id="c-nbm-l" hidden>Nombre de mobiles<input id="c-nbm" type="number" min="0" max="30" step="1" value="1"></label>
+      <div id="c-mobiles" class="full form"></div>
+      <label>Commission totale (€)<input id="c-com" type="number" min="0" step="0.01"></label>
       <label>Date de signature<input id="c-date" type="date" required></label>
       <label>Statut<select id="c-statut">${Object.entries(STATUTS).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></label>
-      <div class="form-actions"><span class="hint" id="c-total" style="margin-right:auto"></span><button class="btn primary" type="submit">Ajouter le contrat</button></div></form>
-    <datalist id="offres">${S.grille.map(g=>`<option value="${esc(g.offre)}"></option>`).join('')}</datalist></div>
+      <div class="form-actions"><span class="hint" id="c-total" style="margin-right:auto"></span><button class="btn primary" type="submit">Ajouter le contrat</button></div></form></div>
   <div class="card box"><h3>Coordonnées et notes</h3>
     <form class="form" id="f-edit">
       <label class="full">Nom<input id="e-nom" required></label>
@@ -570,15 +583,42 @@ function openFiche(id){
   $('#m-copy').addEventListener('click', async () => { try{ await navigator.clipboard.writeText($('#m-txt').value); toast('Texte copié'); }catch(err){ $('#m-txt').select(); } });
   if (c.brouillon) $('#m-txt').value = c.brouillon;
   updMsg();
-  const calc = () => { const g = grilleFor($('#c-offre').value); const q = Number($('#c-qte').value)||1;
-    $('#c-total').textContent = `Total : ${eur(q*(Number($('#c-com').value)||0))}${g?' · tarif de la grille':''}`; };
-  $('#c-offre').addEventListener('input', () => { const g = grilleFor($('#c-offre').value); if (g) $('#c-com').value = g.commission; calc(); });
-  $('#c-qte').addEventListener('input', calc); $('#c-com').addEventListener('input', calc); calc();
+  let comTouched = false, lastCalc = null;
+  const mobOpts = sel => { const grp = (label, gp) => { const ms = S.grille.mobile.filter(m => / GP$/.test(m.forfait)===gp); return ms.length ? `<optgroup label="${label}">${ms.map(m=>`<option ${m.forfait===sel?'selected':''}>${esc(m.forfait)}</option>`).join('')}</optgroup>` : ''; };
+    return grp('Pro', false) + grp('Grand public', true); };
+  const drawMobiles = () => {
+    const box = $('#c-mobiles'); const n = isOpen($('#c-offre').value) ? Math.max(0, Math.min(30, Number($('#c-nbm').value)||0)) : 0;
+    const prev = [...box.querySelectorAll('select')].map(s=>s.value);
+    box.innerHTML = Array.from({length:n}, (_,i)=>`<label>Mobile ${i+1}${i===0?' (LM1)':''}<select data-mob="${i}">${mobOpts(prev[i] || prev[i-1] || S.grille.mobile[0]?.forfait)}</select></label>`).join('');
+  };
+  const calc = () => {
+    const o = $('#c-offre').value, open = isOpen(o), mig = $('#c-mig').checked, b = boxFor(o);
+    $('#c-qte-l').hidden = open; $('#c-nbm-l').hidden = !open;
+    const comBox = b ? Number(mig ? b.comMigration : b.com)||0 : 0;
+    const mobiles = open ? [...$('#c-mobiles').querySelectorAll('select')].map((s,i)=>{ const m = mobileFor(s.value); return {forfait:s.value, com: m ? Number(i===0?m.com1:m.com2)||0 : 0}; }) : [];
+    const q = open ? 1 : Math.max(1, Number($('#c-qte').value)||1);
+    const auto = open ? comBox + mobiles.reduce((s,m)=>s+m.com,0) : comBox*q;
+    if (!comTouched) $('#c-com').value = fr2(auto);
+    const parts = open ? [`Box ${eur(comBox)}`, ...mobiles.map((m,i)=>`${i===0?'LM1':'M'+(i+1)} ${eur(m.com)}`)] : (q>1 ? [`${q} × ${eur(comBox)}`] : []);
+    $('#c-total').textContent = `${parts.length ? parts.join(' + ') + ' = ' : ''}${eur(auto)}${comTouched && Math.abs(auto-(Number($('#c-com').value)||0))>0.001 ? ' (montant saisi à la main)' : ''}`;
+    lastCalc = {o, open, mig, mobiles, q};
+  };
+  $('#c-offre').addEventListener('change', () => { comTouched = false; drawMobiles(); calc(); });
+  $('#c-mig').addEventListener('change', () => { comTouched = false; calc(); });
+  $('#c-nbm').addEventListener('input', () => { comTouched = false; drawMobiles(); calc(); });
+  $('#c-mobiles').addEventListener('change', () => { comTouched = false; calc(); });
+  $('#c-qte').addEventListener('input', () => { comTouched = false; calc(); });
+  $('#c-com').addEventListener('input', () => { comTouched = true; calc(); });
+  drawMobiles(); calc();
   $('#f-addR').addEventListener('submit', async e => { e.preventDefault();
     if (await run(db.collection('rappels').add({clientId:id, date:$('#r-date').value, heure:$('#r-heure').value||'', motif:$('#r-motif').value.trim(), fait:false, createdAt:new Date().toISOString()}), 'Rappel programmé')) { $('#r-motif').value=''; $('#r-heure').value=''; } });
   $('#f-addC').addEventListener('submit', async e => { e.preventDefault();
-    const ct = {clientId:id, offre:$('#c-offre').value.trim(), quantite:Math.max(1,Number($('#c-qte').value)||1), commissionUnitaire:Number($('#c-com').value)||0, date:$('#c-date').value, statut:$('#c-statut').value, createdAt:new Date().toISOString()};
-    if (await run(db.collection('contrats').add(ct), 'Contrat ajouté')) { $('#c-offre').value=''; $('#c-com').value=''; $('#c-qte').value=1; calc(); } });
+    calc(); const L = lastCalc; if (!L.o) return;
+    const n = L.mobiles.length, total = Number($('#c-com').value)||0;
+    const label = `${L.o}${L.mig?' (migration)':''}${L.open && n ? ` + ${n} mobile${n>1?'s':''}` : ''}`;
+    const ct = {clientId:id, offre:label, offreBox:L.o, migration:L.mig, mobiles:L.mobiles, quantite:L.q, commissionUnitaire:Math.round(total/L.q*100)/100,
+      date:$('#c-date').value, statut:$('#c-statut').value, createdAt:new Date().toISOString()};
+    if (await run(db.collection('contrats').add(ct), 'Contrat ajouté')) { comTouched=false; $('#c-mig').checked=false; $('#c-qte').value=1; $('#c-nbm').value=1; drawMobiles(); calc(); } });
   $('#f-edit').addEventListener('submit', async e => { e.preventDefault();
     const u = {}; for (const k of ['nom','tel','ville','contact','email','siret','notes']) u[k] = $('#e-'+k).value.trim();
     if (!u.nom) return; await run(db.doc('clients/'+id).update(u), 'Fiche enregistrée'); });
@@ -604,7 +644,7 @@ function renderFiche(){
     <div class="actions">${r.fait?`<button class="btn ghost" data-undo="${esc(r.id)}">Rouvrir</button>`:`<button class="btn ok" data-done="${esc(r.id)}">Fait</button><button class="btn" data-push="${esc(r.id)}" data-n="1">+1 j</button>`}<button class="btn ghost" data-rdel="${esc(r.id)}">Retirer</button></div></div>`).join('')
     : '<div class="hint">Aucun rappel pour ce client.</div>';
   const cts = [...S.contrats.entries()].map(([cid,x])=>({id:cid,...x})).filter(x=>x.clientId===id).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-  $('#f-contrats').innerHTML = cts.length ? cts.map(x=>`<div class="mini"><div class="t"><strong>${esc(x.offre)}</strong> × <span class="num">${esc(x.quantite||1)}</span><div class="hint num">${esc(fmtDay(x.date))} · ${eur(ctTotal(x))}</div></div>
+  $('#f-contrats').innerHTML = cts.length ? cts.map(x=>`<div class="mini"><div class="t"><strong>${esc(x.offre)}</strong>${(x.quantite||1)>1?` × <span class="num">${esc(x.quantite)}</span>`:''}<div class="hint num">${esc(fmtDay(x.date))} · ${eur(ctTotal(x))}${Array.isArray(x.mobiles)&&x.mobiles.length?' · '+esc(x.mobiles.map(m=>m.forfait).join(', ')):''}</div></div>
     <div class="actions"><span class="pill ${esc(x.statut)}">${esc(STATUTS[x.statut]||x.statut)}</span><button class="btn ghost" data-cdel="${esc(x.id)}">Retirer</button></div></div>`).join('')
     : '<div class="hint">Aucun contrat signé pour ce client.</div>';
 }
@@ -624,9 +664,6 @@ document.addEventListener('click', async e => {
     return run(db.doc('rappels/'+d.push).update({date:addDays(base,Number(d.n))}), `Reporté au ${fmtDay(addDays(base,Number(d.n)))}`); }
   if (d.rdel) return run(db.doc('rappels/'+d.rdel).delete(), 'Rappel retiré');
   if (d.cdel) return run(db.doc('contrats/'+d.cdel).delete(), 'Contrat retiré');
-  if (d.gdel !== undefined){ const l = S.grille.slice(); l.splice(Number(d.gdel),1); return run(db.doc('config/grille').set({lignes:l}), 'Offre retirée de la grille'); }
-  if (d.gedit !== undefined){ const g = S.grille[Number(d.gedit)]; if(!g) return; S.grilleEdit=Number(d.gedit);
-    $('#g-offre').value=g.offre; $('#g-com').value=g.commission; $('#g-note').value=g.note||''; $('#g-submit').textContent='Enregistrer la ligne'; $('#g-offre').focus(); }
 });
 document.addEventListener('change', e => { const s = e.target.closest('[data-statut]'); if (s && db) run(db.doc('contrats/'+s.dataset.statut).update({statut:s.value}), 'Statut mis à jour'); });
 
@@ -645,8 +682,9 @@ try{ const v = localStorage.getItem('jc-view'); if (v && TITLES[v]) setView(v); 
   for (const k of ['clients','rappels','contrats']){
     db.collection(k).onSnapshot(snap => { const m = new Map(); snap.docs.forEach(d => m.set(d.id, d.data())); S[k]=m; mark(k,snap); renderAll(); }, fail);
   }
-  db.doc('config/grille').onSnapshot(snap => { const l = snap.exists ? snap.data().lignes : []; S.grille = Array.isArray(l) ? l : [];
-    const dl = document.getElementById('offres'); if (dl) dl.innerHTML = S.grille.map(g=>`<option value="${esc(g.offre)}"></option>`).join('');
+  db.doc('config/grille').onSnapshot(snap => { const g = snap.exists ? snap.data() : {};
+    S.grille = {box:Array.isArray(g.box)?g.box:[], mobile:Array.isArray(g.mobile)?g.mobile:[]};
+    const sel = document.getElementById('c-offre'); if (sel){ const v = sel.value; sel.innerHTML = offreOptions(); sel.value = v; }
     if (S.view==='commissions') renderCommissions(); }, fail);
   db.doc('config/objectifs').onSnapshot(snap => { const o = snap.exists ? snap.data() : {}; S.obj = {mois:o.mois||{}, defaut:Number(o.defaut)||0};
     if (S.view==='commissions') renderCommissions(); }, fail);
