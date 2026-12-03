@@ -134,6 +134,10 @@ nav.tabs .badge{background:var(--late);color:var(--surface);border-radius:99px;f
 .seg{display:inline-flex;background:var(--sunk);border-radius:10px;padding:3px;gap:2px}
 .seg button{border:0;background:none;padding:6px 14px;border-radius:8px;font-weight:700;font-size:.85rem;color:var(--muted)}
 .seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.top-r{display:flex;align-items:center;gap:10px}
+.iconbtn{display:flex;align-items:center;gap:4px;border:1px solid var(--line);background:var(--surface);color:var(--accent);border-radius:10px;padding:6px 9px;font-weight:700;font-size:.75rem;letter-spacing:.04em}
+.iconbtn:hover{border-color:var(--accent)}
+.iconbtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .report{padding:14px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .report input{width:auto}
 .report .hint{flex-basis:100%}
@@ -147,7 +151,13 @@ nav.tabs .badge{background:var(--late);color:var(--surface);border-radius:99px;f
       <div class="eyebrow">Carnet de tournée</div>
       <h1 id="viewTitle">Agenda</h1>
     </div>
-    <div class="date" id="todayLabel"></div>
+    <div class="top-r">
+      <div class="date" id="todayLabel"></div>
+      <button class="iconbtn" id="pdfBtn" type="button" aria-label="Télécharger un rapport PDF" title="Rapport PDF" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg>
+        <span>PDF</span>
+      </button>
+    </div>
   </header>
   <div id="banner" class="banner" hidden></div>
 
@@ -174,19 +184,6 @@ nav.tabs .badge{background:var(--late);color:var(--surface);border-radius:99px;f
         <button class="btn" type="submit">Fixer l'objectif</button>
         <span class="hint" id="goalHint"></span>
       </form>
-    </div>
-    <div class="group">
-      <div class="group-h"><h2>Rapport PDF</h2></div>
-      <div class="card report">
-        <div class="seg" role="group" aria-label="Période">
-          <button type="button" data-period="jour" aria-pressed="false">Journée</button>
-          <button type="button" data-period="semaine" aria-pressed="true">Semaine</button>
-          <button type="button" data-period="mois" aria-pressed="false">Mois</button>
-        </div>
-        <input type="date" id="repDate" aria-label="Date de référence">
-        <button class="btn primary" type="button" id="repBtn">Télécharger le PDF</button>
-        <span class="hint" id="repHint"></span>
-      </div>
     </div>
     <div class="group">
       <div class="group-h"><h2>Contrats du mois</h2><span class="count" id="ctCount"></span></div>
@@ -248,6 +245,7 @@ function setView(v){
   document.querySelectorAll('nav.tabs button').forEach(b => b.dataset.view===v ? b.setAttribute('aria-current','page') : b.removeAttribute('aria-current'));
   $('#viewTitle').textContent = TITLES[v];
   $('#fab').hidden = v !== 'clients';
+  $('#pdfBtn').hidden = v !== 'commissions';
   try{ localStorage.setItem('jc-view', v); }catch(e){}
   renderAll();
 }
@@ -388,13 +386,25 @@ $('#goalForm').addEventListener('submit', async e => {
 });
 
 /* ---------- rapport PDF ---------- */
-$('#repDate').value = today();
-document.querySelectorAll('[data-period]').forEach(b => b.addEventListener('click', () => {
-  S.period = b.dataset.period;
-  document.querySelectorAll('[data-period]').forEach(x => x.setAttribute('aria-pressed', String(x===b)));
+function openReport(){
+  const P = {jour:'Journée', semaine:'Semaine', mois:'Mois'};
+  openSheet(`<div class="sheet-h"><div><div class="eyebrow">Export</div><h2>Rapport PDF</h2></div><button class="btn ghost" data-close>Fermer</button></div>
+    <div class="card report">
+      <div class="seg" role="group" aria-label="Période">${Object.entries(P).map(([k,v])=>`<button type="button" data-period="${k}" aria-pressed="${k===S.period}">${v}</button>`).join('')}</div>
+      <input type="date" id="repDate" aria-label="Date de référence">
+      <button class="btn primary" type="button" id="repBtn">Télécharger le PDF</button>
+      <span class="hint" id="repHint"></span>
+    </div>`, 'report');
+  $('#repDate').value = today();
+  document.querySelectorAll('[data-period]').forEach(b => b.addEventListener('click', () => {
+    S.period = b.dataset.period;
+    document.querySelectorAll('[data-period]').forEach(x => x.setAttribute('aria-pressed', String(x===b)));
+    repHint();
+  }));
+  $('#repDate').addEventListener('change', repHint);
+  $('#repBtn').addEventListener('click', exportPdf);
   repHint();
-}));
-$('#repDate').addEventListener('change', repHint);
+}
 function periodRange(kind, ref){
   if (kind==='jour') return {from:ref, to:ref, label:`Journée du ${fmtLong(ref)}`, file:ref};
   if (kind==='semaine'){ const d = parse(ref); const off = (d.getDay()+6)%7; const from = addDays(ref,-off), to = addDays(from,6);
@@ -404,7 +414,6 @@ function periodRange(kind, ref){
   return {from, to:toStr(end), label:`Mois de ${lbl}`, file:'mois-'+m};
 }
 function repHint(){ const r = periodRange(S.period, $('#repDate').value || today()); $('#repHint').textContent = r.label + '.'; }
-repHint();
 
 let pdfLibs = null;
 function loadScript(src){ return new Promise((ok,ko)=>{ const s=document.createElement('script'); s.src=src; s.onload=ok; s.onerror=()=>ko(new Error('script')); document.head.appendChild(s); }); }
@@ -490,7 +499,7 @@ async function exportPdf(){
     else { console.error(e); toast(e?.message==='script' ? 'Impossible de charger le générateur PDF. Vérifiez la connexion.' : 'Échec de la création du PDF.'); }
   }finally{ btn.disabled = false; btn.textContent = 'Télécharger le PDF'; }
 }
-$('#repBtn').addEventListener('click', exportPdf);
+$('#pdfBtn').addEventListener('click', openReport);
 
 
 /* ---------- sheets ---------- */
