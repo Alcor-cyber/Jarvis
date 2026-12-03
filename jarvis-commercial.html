@@ -137,6 +137,10 @@ nav.tabs .badge{background:var(--late);color:var(--surface);border-radius:99px;f
 .pencil{border:0;background:none;color:var(--muted);padding:4px;border-radius:8px;display:flex}
 .pencil:hover{color:var(--accent);background:var(--sunk)}
 .pencil svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.daily{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);padding-top:10px}
+.daily .row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.daily .v{font-family:var(--f-display);font-weight:700}
+.bar.thin{height:8px}
 .goal form{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .goal form input{width:140px}
 .seg{display:inline-flex;background:var(--sunk);border-radius:10px;padding:3px;gap:2px}
@@ -185,11 +189,13 @@ nav.tabs .badge{background:var(--late);color:var(--surface);border-radius:99px;f
   <section class="view" id="v-commissions" hidden>
     <div class="toolbar">
       <label style="flex-direction:row;align-items:center;gap:8px">Mois <input type="month" id="month" style="width:auto"></label>
+      <span class="hint num" id="perLabel"></span>
     </div>
     <div class="kpis" id="kpis"></div>
     <div class="card goal">
       <div class="goal-top"><span class="eyebrow">Objectif du mois</span><span class="goal-v"><span class="v num" id="goalText"></span><button class="pencil" id="goalEdit" type="button" aria-label="Modifier l'objectif" title="Modifier l'objectif"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg></button></span></div>
       <div class="bar" id="goalBar"><span style="width:0"></span></div>
+      <div class="daily" id="goalDay" hidden></div>
       <span class="hint" id="goalHint" hidden></span>
       <form id="goalForm" hidden>
         <label for="goalInput" class="hint" style="flex-direction:row">Objectif (€)</label>
@@ -226,6 +232,14 @@ const toStr = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())
 const parse = s => { const [y,m,d] = String(s).split('-').map(Number); return new Date(y,(m||1)-1,d||1); };
 const today = () => toStr(new Date());
 const addDays = (s,n) => { const d = parse(s); d.setDate(d.getDate()+n); return toStr(d); };
+/* Mois commercial : du dernier jeudi du mois précédent à la veille du dernier jeudi du mois. */
+const shiftYm = (ym,n) => { const d = parse(ym+'-01'); d.setMonth(d.getMonth()+n); return toStr(d).slice(0,7); };
+const lastThu = ym => { const d = parse(shiftYm(ym,1)+'-01'); d.setDate(0); while (d.getDay()!==4) d.setDate(d.getDate()-1); return toStr(d); };
+const periodOf = ym => ({from:lastThu(shiftYm(ym,-1)), to:addDays(lastThu(ym),-1)});
+const monthOf = s => { const ym = s.slice(0,7); return s >= lastThu(ym) ? shiftYm(ym,1) : ym; };
+const inPer = (s,p) => !!s && s >= p.from && s <= p.to;
+const workdays = (a,b) => { let n = 0; for (let d = a; d <= b; d = addDays(d,1)){ const w = parse(d).getDay(); if (w>0 && w<6) n++; } return n; };
+const shortD = s => parse(s).toLocaleDateString('fr-FR',{day:'numeric',month:'short'});
 const fmtDay = s => parse(s).toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'});
 const fmtLong = s => parse(s).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
 const eur = n => new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'}).format(Number(n)||0);
@@ -237,7 +251,7 @@ const S = { clients:new Map(), rappels:new Map(), contrats:new Map(), grille:{bo
 let db = null;
 
 $('#todayLabel').textContent = fmtLong(today());
-$('#month').value = today().slice(0,7);
+$('#month').value = monthOf(today());
 
 function toast(msg){ const t = document.createElement('div'); t.className='toast'; t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(),2200); }
 function banner(msg){ const b=$('#banner'); b.textContent=msg||''; b.hidden=!msg; }
@@ -334,8 +348,9 @@ $('#q').addEventListener('input', renderClients);
 
 /* ---------- commissions ---------- */
 function renderCommissions(){
-  const m = $('#month').value || today().slice(0,7);
-  const cts = [...S.contrats.entries()].map(([id,c])=>({id,...c})).filter(c=>String(c.date||'').startsWith(m)).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  const m = $('#month').value || monthOf(today()), P = periodOf(m);
+  $('#perLabel').textContent = `du ${shortD(P.from)} au ${shortD(P.to)}`;
+  const cts = [...S.contrats.entries()].map(([id,c])=>({id,...c})).filter(c=>inPer(c.date,P)).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
   const live = cts.filter(c=>c.statut!=='annule');
   const sum = f => live.filter(f).reduce((s,c)=>s+ctTotal(c),0);
   const label = parse(m+'-01').toLocaleDateString('fr-FR',{month:'long',year:'numeric'});
@@ -349,6 +364,7 @@ function renderCommissions(){
   $('#goalBar span').style.width = pct+'%';
   $('#goalHint').textContent = !goal ? '' : done>=goal ? 'Objectif atteint.' : `Reste ${eur(goal-done)}.`;
   $('#goalHint').hidden = !goal;
+  renderDaily(goal, P, live);
   if (document.activeElement !== $('#goalInput')) $('#goalInput').value = goal || '';
   $('#ctCount').textContent = cts.length ? `${cts.length}` : '';
   $('#ctTable').innerHTML = !cts.length
@@ -396,12 +412,30 @@ $('#grilleBtn').addEventListener('click', openGrille);
 $('#month').addEventListener('change', renderCommissions);
 
 /* ---------- objectif mensuel ---------- */
+function renderDaily(goal, P, live){
+  const box = $('#goalDay'); box.hidden = !goal; if (!goal) return;
+  const t = today(), nbJ = workdays(P.from, P.to), base = goal / (nbJ||1);
+  const tot = f => live.filter(f).reduce((s,c)=>s+ctTotal(c),0);
+  if (!inPer(t, P)){
+    box.innerHTML = `<div class="row"><span class="eyebrow">Objectif journalier</span><span class="v num">${eur(base)}</span></div><div class="hint">${nbJ} jours ouvrés, du lundi au vendredi.</div>`;
+    return;
+  }
+  const w = parse(t).getDay(), ouvre = w>0 && w<6;
+  const restJ = workdays(t, P.to), avant = tot(c => c.date < t), auj = tot(c => c.date === t);
+  const cible = restJ ? Math.max(0, goal - avant) / restJ : 0;
+  const pct = cible ? Math.min(100, Math.round(auj/cible*100)) : 100;
+  box.innerHTML = ouvre
+    ? `<div class="row"><span class="eyebrow">Objectif du jour</span><span class="v num">${eur(auj)} / ${eur(cible)}</span></div>
+       <div class="bar thin ${auj>=cible?'done':''}"><span style="width:${pct}%"></span></div>
+       <div class="hint">${restJ} jour${restJ>1?'s':''} ouvré${restJ>1?'s':''} restant${restJ>1?'s':''} · base ${eur(base)} par jour sur ${nbJ} jours.</div>`
+    : `<div class="row"><span class="eyebrow">Objectif par jour ouvré</span><span class="v num">${eur(cible)}</span></div><div class="hint">${restJ} jours ouvrés restants · base ${eur(base)} par jour sur ${nbJ} jours.</div>`;
+}
 function goalFor(m){ const v = S.obj.mois?.[m]; return Number(v ?? S.obj.defaut) || 0; }
 $('#goalForm').addEventListener('submit', async e => {
   e.preventDefault(); if (!db) return;
-  const m = $('#month').value || today().slice(0,7), v = Math.max(0, Number($('#goalInput').value)||0);
+  const m = $('#month').value || monthOf(today()), v = Math.max(0, Number($('#goalInput').value)||0);
   const mois = {...(S.obj.mois||{}), [m]:v};
-  const defaut = m >= today().slice(0,7) ? v : (S.obj.defaut||0);
+  const defaut = m >= monthOf(today()) ? v : (S.obj.defaut||0);
   if (await run(db.doc('config/objectifs').set({mois, defaut}), 'Objectif enregistré')) $('#goalForm').hidden = true;
   $('#goalInput').blur();
 });
@@ -432,9 +466,9 @@ function periodRange(kind, ref){
   if (kind==='jour') return {from:ref, to:ref, label:`Journée du ${fmtLong(ref)}`, file:ref};
   if (kind==='semaine'){ const d = parse(ref); const off = (d.getDay()+6)%7; const from = addDays(ref,-off), to = addDays(from,6);
     return {from, to, label:`Semaine du ${parse(from).toLocaleDateString('fr-FR',{day:'numeric',month:'long'})} au ${parse(to).toLocaleDateString('fr-FR',{day:'numeric',month:'long',year:'numeric'})}`, file:'semaine-'+from}; }
-  const m = ref.slice(0,7), from = m+'-01', end = parse(from); end.setMonth(end.getMonth()+1); end.setDate(0);
-  const lbl = parse(from).toLocaleDateString('fr-FR',{month:'long',year:'numeric'});
-  return {from, to:toStr(end), label:`Mois de ${lbl}`, file:'mois-'+m};
+  const m = monthOf(ref), P = periodOf(m);
+  const lbl = parse(m+'-01').toLocaleDateString('fr-FR',{month:'long',year:'numeric'});
+  return {from:P.from, to:P.to, label:`Mois de ${lbl} (du ${shortD(P.from)} au ${shortD(P.to)})`, file:'mois-'+m};
 }
 function repHint(){ const r = periodRange(S.period, $('#repDate').value || today()); $('#repHint').textContent = r.label + '.'; }
 
@@ -457,9 +491,9 @@ function buildReport(kind, ref){
   const cts = [...S.contrats.values()].filter(c=>inP(c.date)).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
   const live = cts.filter(c=>c.statut!=='annule');
   const total = live.reduce((s,c)=>s+ctTotal(c),0);
-  const m = r.from.slice(0,7), goal = goalFor(m);
-  const monthDone = [...S.contrats.values()].filter(c=>String(c.date||'').startsWith(m) && c.statut!=='annule').reduce((s,c)=>s+ctTotal(c),0);
-  return {r, rappels, traites, nouveaux, cts, live, total, goal, monthDone, cl};
+  const m = monthOf(r.to), goal = goalFor(m), MP = periodOf(m);
+  const monthDone = [...S.contrats.values()].filter(c=>inPer(c.date,MP) && c.statut!=='annule').reduce((s,c)=>s+ctTotal(c),0);
+  return {r, m, rappels, traites, nouveaux, cts, live, total, goal, monthDone, cl};
 }
 async function exportPdf(){
   const btn = $('#repBtn'); const kind = S.period, ref = $('#repDate').value || today();
@@ -486,7 +520,7 @@ async function exportPdf(){
     if (R.goal){
       const pct = Math.min(1, R.monthDone/R.goal);
       doc.setFontSize(9); doc.setTextColor(...mute);
-      doc.text(pdfTxt(`Objectif ${parse(R.r.from).toLocaleDateString('fr-FR',{month:'long'})} : ${eur(R.monthDone)} / ${eur(R.goal)} (${Math.round(R.monthDone/R.goal*100)} %)`), 14, y);
+      doc.text(pdfTxt(`Objectif ${parse(R.m+'-01').toLocaleDateString('fr-FR',{month:'long'})} : ${eur(R.monthDone)} / ${eur(R.goal)} (${Math.round(R.monthDone/R.goal*100)} %)`), 14, y);
       doc.setFillColor(232,236,242); doc.roundedRect(14,y+2,W-28,4,2,2,'F');
       if (pct>0){ doc.setFillColor(...(pct>=1?[28,124,60]:teal)); doc.roundedRect(14,y+2,(W-28)*pct,4,2,2,'F'); }
       y += 14;
