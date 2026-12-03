@@ -501,10 +501,6 @@ async function exportPdf(){
       R.cts.map(c=>[fmtDay(c.date), R.cl(c.clientId).nom||'Client supprimé', R.cl(c.clientId).ville||'', c.offre, String(c.quantite||1), eur(ctTotal(c)), STATUTS[c.statut]||c.statut]),
       'Aucun contrat signé sur la période.', {columnStyles:{4:{halign:'right'},5:{halign:'right'}},
         foot: R.cts.length ? [['','','','Total (hors annulés)','',pdfTxt(eur(R.total)),'']] : undefined, footStyles:{fillColor:[213,239,236], textColor:ink, fontStyle:'bold'}});
-    const t = today();
-    section('Rappels prévus', ['Date','Heure','Client','Téléphone','Motif','État'],
-      R.rappels.map(x=>[fmtDay(x.date), x.heure||'', R.cl(x.clientId).nom||'Client supprimé', fmtTel(R.cl(x.clientId).tel), x.motif||'', x.fait?'Fait':(x.date<t?'En retard':'À faire')]),
-      'Aucun rappel prévu sur la période.');
     section('Nouveaux clients', ['Nom','Téléphone','Ville','Créé le'],
       R.nouveaux.map(c=>[c.nom, fmtTel(c.tel), c.ville||'', fmtDay(localDay(c.createdAt))]),
       'Aucun nouveau client sur la période.');
